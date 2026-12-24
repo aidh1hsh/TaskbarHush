@@ -22,4 +22,10 @@
 
 使用包含 g++ 和 windres 的 x64 MinGW-w64，在仓库根目录用 PowerShell 执行 `.\src\build.ps1`。图标和透明组件已包含在仓库中，可离线构建。
 
-项目采用 [GPL-3.0-only](LICENSE)。可选的透明组件 ExplorerTAP 来自 Charles Milette 及贡献者开发的 [TranslucentTB 2026.4](https://github.com/TranslucentTB/TranslucentTB/tree/2026.4)。
+TaskbarHush 采用 [GPL-3.0-only](LICENSE) 许可证。
+
+## 第三方组件
+
+TaskbarHush 包含未经修改的 [ExplorerTAP.dll](src/ExplorerTAP.dll)，来自 Charles Milette 及其他贡献者开发的 [TranslucentTB 2026.4](https://github.com/TranslucentTB/TranslucentTB/tree/2026.4)，采用 GPLv3 许可证。仅在启用任务栏透明功能时加载该组件。
+
+[下载 ExplorerTAP.dll 对应版本的源码（ZIP）](https://github.com/TranslucentTB/TranslucentTB/archive/refs/tags/2026.4.zip)。压缩包包含 `ExplorerTAP` 工程和共用的构建文件。

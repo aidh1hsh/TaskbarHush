@@ -24,4 +24,10 @@ From a Windows PowerShell terminal with x64 MinGW-w64 (g++ and windres) on PATH,
 
 ## License
 
-[GNU GPL version 3 only](LICENSE). The optional ExplorerTAP component comes from [TranslucentTB 2026.4](https://github.com/TranslucentTB/TranslucentTB/tree/2026.4) by Charles Milette and contributors.
+TaskbarHush is licensed under the [GNU GPL version 3 only](LICENSE).
+
+## Third-party component
+
+TaskbarHush includes the unmodified [ExplorerTAP.dll](src/ExplorerTAP.dll) from [TranslucentTB 2026.4](https://github.com/TranslucentTB/TranslucentTB/tree/2026.4) by Charles Milette and contributors (GPLv3). It loads only when you enable taskbar transparency.
+
+[Download the corresponding source code for ExplorerTAP.dll (ZIP)](https://github.com/TranslucentTB/TranslucentTB/archive/refs/tags/2026.4.zip). The archive includes the `ExplorerTAP` project and shared build files.
