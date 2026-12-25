@@ -7,12 +7,19 @@ extern HWND owner;
 extern bool paused;
 extern wchar_t ini[MAX_PATH];
 bool initSettings();
+void syncStartup();
 bool toggleStartup();
-int startup();
+enum class StartupState { Disabled, Enabled, PathChanged, Error };
+StartupState startupState();
 void refresh();
+
 namespace appearance {
-    bool enable();
-    void disable();
-    void apply();
-    bool active();
-}
+constexpr UINT resultMessage = WM_APP + 2;
+enum class State { Off, Pending, Requested, Failed };
+State state();
+void request(bool enable);
+void handleResult(WPARAM id, LPARAM result);
+void shutdown();
+} // namespace appearance
+
+void warning(const wchar_t *message);
