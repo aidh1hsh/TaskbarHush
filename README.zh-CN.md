@@ -1,31 +1,30 @@
 # TaskbarHush
 
-[English](README.md)
+鼠标滑到屏幕底部时，让自动隐藏的任务栏保持收起。按 **Win** 打开开始菜单，或按 **Win + T** 聚焦任务栏。
 
-鼠标滑到屏幕底部时，自动隐藏的任务栏保持收起。按 **Win** 打开开始菜单，或按 **Win + T** 聚焦任务栏。
+**[下载 TaskbarHush.exe](https://github.com/aidh1hsh/TaskbarHush/releases/latest/download/TaskbarHush.exe)** · Windows 11 x64 · [English](README.md)
 
-## 使用
+![效果示意。鼠标同时移到底边，左侧关闭 TaskbarHush，任务栏弹出并遮住编辑器状态栏。右侧开启后，状态栏保持可见。](docs/taskbarhush.gif)
 
-1. 打开 Windows 11 的「设置 → 个性化 → 任务栏 → 任务栏行为」，勾选「自动隐藏任务栏」。
-2. 下载并运行 [TaskbarHush.exe](https://github.com/aidh1hsh/TaskbarHush/releases/latest/download/TaskbarHush.exe)，适用于 Windows 11 x64。
-3. 点击托盘中的叶子图标，可以暂停拦截、开关自启或退出。
+## 快速开始
 
-**默认只开启鼠标拦截。** 已使用 TranslucentTB 的用户请保持「任务栏透明」关闭。主动启用透明后，程序才会释放 ExplorerTAP 并加载到资源管理器。关闭后恢复背景，组件可能留在资源管理器中直至该进程退出。
+1. 打开 **设置 → 个性化 → 任务栏 → 任务栏行为**，勾选「自动隐藏任务栏」。
+2. 运行 TaskbarHush.exe，鼠标防误触立即生效。
+3. 点击系统托盘中的叶子图标，可以暂停拦截、切换任务栏透明、设置开机自启或退出。
 
-## 适用范围
+任务栏透明和开机自启默认关闭。如果你在使用 TranslucentTB，请保持透明功能关闭。
 
-仅处理底部任务栏。任务栏收起时，透明窗口会覆盖底边露出的 1～8 行物理像素，因此可能拦截这些位置的点击。程序每 250 毫秒检查一次，快速切换时可能有短暂延迟。多显示器场景尚未充分验证。
+**适用范围**　仅支持底部任务栏。拦截区域占用屏幕底部 1～8 行物理像素，可能影响这里的点击。多显示器支持仍在测试中。
 
-配置保存在 `%LOCALAPPDATA%\TaskbarHush\TaskbarHush.ini`。卸载时请先取消开机自启，再退出并删除程序。可选组件解除占用后可删除配置目录。
+<details>
+<summary>构建、配置与卸载</summary>
 
-## 构建与许可
+将 x64 MinGW-w64 的 `g++` 和 `windres` 加入 PATH，然后在项目根目录用 PowerShell 运行 `.\src\build.ps1`，即可离线构建。
 
-使用包含 g++ 和 windres 的 x64 MinGW-w64，在仓库根目录用 PowerShell 执行 `.\src\build.ps1`。图标和透明组件已包含在仓库中，可离线构建。
+配置保存在 `%LOCALAPPDATA%\TaskbarHush`。开启透明功能后，资源管理器会加载 ExplorerTAP。卸载时先关闭开机自启，再退出并删除程序。等资源管理器释放 DLL 后，即可删除配置目录。
 
-TaskbarHush 采用 [GPL-3.0-only](LICENSE) 许可证。
+</details>
 
-## 第三方组件
+## 许可证
 
-TaskbarHush 包含未经修改的 [ExplorerTAP.dll](src/ExplorerTAP.dll)，来自 Charles Milette 及其他贡献者开发的 [TranslucentTB 2026.4](https://github.com/TranslucentTB/TranslucentTB/tree/2026.4)，采用 GPLv3 许可证。仅在启用任务栏透明功能时加载该组件。
-
-[下载 ExplorerTAP.dll 对应版本的源码（ZIP）](https://github.com/TranslucentTB/TranslucentTB/archive/refs/tags/2026.4.zip)。压缩包包含 `ExplorerTAP` 工程和共用的构建文件。
+项目采用 [GPL-3.0-only](LICENSE)。可选组件 [ExplorerTAP.dll](src/ExplorerTAP.dll) 来自 Charles Milette 及其他贡献者开发的 [TranslucentTB 2026.4](https://github.com/TranslucentTB/TranslucentTB/tree/2026.4)，采用 GPLv3 许可证，未经修改。[下载组件对应源码（ZIP）](https://github.com/TranslucentTB/TranslucentTB/archive/refs/tags/2026.4.zip)。
