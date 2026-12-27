@@ -23,6 +23,8 @@ Transparency and launch at sign-in are off by default. If you use TranslucentTB,
 
 Run `.\src\build.ps1` in PowerShell with x64 MinGW-w64 (`g++` and `windres`) on PATH. The build works offline.
 
+Local builds default to `0.0.0` (development). Use `-Version 1.2.3` to set a version. Pushing a `vX.Y.Z` tag builds an unsigned EXE in GitHub Actions and saves it as a workflow artifact.
+
 Settings are stored in `%LOCALAPPDATA%\TaskbarHush`. Enabling transparency loads ExplorerTAP into Explorer. If transparency fails at sign-in, TaskbarHush retries automatically and records the time, stage and error code locally in `appearance.log` in the same folder.
 
 To uninstall, disable launch at sign-in, exit and delete the executable. Remove the settings folder once Explorer releases the DLL.

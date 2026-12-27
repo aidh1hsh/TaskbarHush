@@ -1,2 +1,36 @@
+#include <winver.h>
+
+#define STR_IMPL(x) #x
+#define STR(x) STR_IMPL(x)
+#define VERSION_TEXT STR(VER_MAJOR) "." STR(VER_MINOR) "." STR(VER_PATCH)
+
 1 ICON "taskbarhush.ico"
 101 RCDATA "ExplorerTAP.dll"
+
+1 VERSIONINFO
+ FILEVERSION VER_MAJOR,VER_MINOR,VER_PATCH,0
+ PRODUCTVERSION VER_MAJOR,VER_MINOR,VER_PATCH,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS VER_FLAGS
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "TaskbarHush"
+            VALUE "FileVersion", VERSION_TEXT ".0"
+            VALUE "InternalName", "TaskbarHush"
+            VALUE "LegalCopyright", "Copyright (C) 2026 aidh1hsh"
+            VALUE "OriginalFilename", "TaskbarHush.exe"
+            VALUE "ProductName", "TaskbarHush"
+            VALUE "ProductVersion", VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

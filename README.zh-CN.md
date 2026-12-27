@@ -23,6 +23,8 @@
 
 将 x64 MinGW-w64 的 `g++` 和 `windres` 加入 PATH，然后在项目根目录用 PowerShell 运行 `.\src\build.ps1`，即可离线构建。
 
+本地构建默认为开发版 `0.0.0`，可用 `-Version 1.2.3` 指定版本。推送 `vX.Y.Z` 标签后，GitHub Actions 会自动构建未签名的 EXE，保存在该次工作流的构建产物中。
+
 配置保存在 `%LOCALAPPDATA%\TaskbarHush`。开启透明功能后，资源管理器会加载 ExplorerTAP。如果登录时未能应用透明效果，程序会自动重试，并在同一目录的 `appearance.log` 中记录失败时间、阶段和错误码。
 
 卸载时先关闭开机自启，再退出并删除程序。等资源管理器释放 DLL 后，即可删除配置目录。

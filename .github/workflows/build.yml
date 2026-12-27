@@ -1,0 +1,35 @@
+name: Build Windows x64
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Build TaskbarHush
+        shell: msys2 {0}
+        run: pwsh.exe -NoProfile -File ./src/build.ps1 -Version "$GITHUB_REF_NAME"
+      - name: Verify version
+        run: |
+          $info = (Get-Item .\TaskbarHush.exe).VersionInfo
+          if ($info.ProductName -cne 'TaskbarHush' -or "v$($info.ProductVersion)" -cne $env:GITHUB_REF_NAME) {
+            throw 'Unexpected executable metadata'
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TaskbarHush-${{ github.ref_name }}-windows-x64
+          path: TaskbarHush.exe
+          if-no-files-found: error
