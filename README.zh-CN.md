@@ -12,16 +12,20 @@
 2. 运行 TaskbarHush.exe，鼠标防误触立即生效。
 3. 点击系统托盘中的叶子图标，可以暂停拦截、切换任务栏透明、设置开机自启或退出。
 
+菜单和通知跟随 Windows 显示语言。中文系统使用简体中文，其他语言的系统使用英文。
+
 任务栏透明和开机自启默认关闭。如果你在使用 TranslucentTB，请保持透明功能关闭。
 
 **适用范围**　仅支持底部任务栏。拦截区域占用屏幕底部 1～8 行物理像素，可能影响这里的点击。多显示器支持仍在测试中。
 
 <details>
-<summary>构建、配置与卸载</summary>
+<summary>构建、配置、故障排查与卸载</summary>
 
 将 x64 MinGW-w64 的 `g++` 和 `windres` 加入 PATH，然后在项目根目录用 PowerShell 运行 `.\src\build.ps1`，即可离线构建。
 
-配置保存在 `%LOCALAPPDATA%\TaskbarHush`。开启透明功能后，资源管理器会加载 ExplorerTAP。卸载时先关闭开机自启，再退出并删除程序。等资源管理器释放 DLL 后，即可删除配置目录。
+配置保存在 `%LOCALAPPDATA%\TaskbarHush`。开启透明功能后，资源管理器会加载 ExplorerTAP。如果登录时未能应用透明效果，程序会自动重试，并在同一目录的 `appearance.log` 中记录失败时间、阶段和错误码。
+
+卸载时先关闭开机自启，再退出并删除程序。等资源管理器释放 DLL 后，即可删除配置目录。
 
 </details>
 

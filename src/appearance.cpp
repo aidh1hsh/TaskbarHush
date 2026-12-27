@@ -1,5 +1,7 @@
-#include <atomic>
 #include "taskbarhush.h"
+#include <atomic>
+#include <strsafe.h>
+#include "ui_text.h"
 #include <wincrypt.h>
 
 namespace appearance {
@@ -17,8 +19,38 @@ struct Service : IUnknown {
 
 namespace {
 constexpr DWORD componentBytes = 575920;
-constexpr DWORD retryDelayMs = 750;
-constexpr int maxAttempts = 3;
+// A cold shell may expose Shell_TrayWnd well before XAML is ready.
+constexpr DWORD retryDelaysMs[] = {0, 750, 1500, 3000, 5000, 8000};
+constexpr ULONGLONG retryBudgetMs = 20000;
+constexpr ULONGLONG warningCooldownMs = 60000;
+ULONGLONG lastWarning = 0;
+HWND connectedBar = nullptr;
+DWORD connectedPid = 0;
+
+// Local, bounded failure history. No window titles, usernames or network access.
+void logFailure(const char *stage, HRESULT error) {
+    wchar_t path[MAX_PATH];
+    if (FAILED(StringCchCopy(path, MAX_PATH, ini))) return;
+    auto leaf = wcsrchr(path, L'\\');
+    if (!leaf || FAILED(StringCchCopy(leaf + 1, MAX_PATH - (leaf + 1 - path), L"appearance.log")))
+        return;
+    HANDLE file = CreateFile(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return;
+    if (GetFileSize(file, nullptr) >= 16384)
+        SetEndOfFile(file);
+    else
+        SetFilePointer(file, 0, nullptr, FILE_END);
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    char line[160];
+    HRESULT formatted = StringCchPrintfA(line, sizeof(line), "%04u-%02u-%02u %02u:%02u:%02u %s 0x%08lX\r\n",
+                         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+                         stage, static_cast<unsigned long>(error));
+    DWORD written;
+    if (SUCCEEDED(formatted)) WriteFile(file, line, lstrlenA(line), &written, nullptr);
+    CloseHandle(file);
+}
 constexpr GUID iid = {0x5bcf9150, 0xc28a, 0x4ef2, {0x91, 0x3c, 0x4c, 0x3e, 0xa2, 0xf5, 0xea, 0xd0}};
 Service *service = nullptr;
 HMODULE module = nullptr;
@@ -98,25 +130,39 @@ HMODULE loadComponent() {
     return module;
 }
 
+bool disconnect();
+
 bool connectService() {
-    if (service)
-        return true;
     HWND primary = FindWindow(L"Shell_TrayWnd", nullptr);
-    if (!primary)
+    DWORD pid = 0;
+    if (!primary || !GetWindowThreadProcessId(primary, &pid)) {
+        logFailure("taskbar-not-ready", HRESULT_FROM_WIN32(ERROR_NOT_READY));
         return false;
-    if (!module)
-        module = loadComponent();
-    if (!module)
+    }
+    if (service && connectedBar == primary && connectedPid == pid)
+        return true;
+    if (service) disconnect();
+    if (!module) module = loadComponent();
+    if (!module) {
+        logFailure("component-load-or-validation", E_FAIL);
         return false;
+    }
     using Connect = HRESULT (*)(HWND, REFIID, void **);
     auto connect = reinterpret_cast<Connect>(GetProcAddress(module, "InjectExplorerTAP"));
     Service *candidate = nullptr;
-    if (!connect || FAILED(connect(primary, iid, (void **)&candidate)) || !candidate)
+    HRESULT hr = connect ? connect(primary, iid, (void **)&candidate) : E_NOINTERFACE;
+    if (FAILED(hr) || !candidate) {
+        logFailure("connect", FAILED(hr) ? hr : E_POINTER);
         return false;
-    if (FAILED(candidate->RestoreAllTaskbarsToDefaultWhenProcessDies(GetCurrentProcessId()))) {
+    }
+    hr = candidate->RestoreAllTaskbarsToDefaultWhenProcessDies(GetCurrentProcessId());
+    if (FAILED(hr)) {
+        logFailure("register-restore", hr);
         candidate->Release();
         return false;
     }
+    connectedBar = primary;
+    connectedPid = pid;
     service = candidate;
     return true;
 }
@@ -131,24 +177,49 @@ bool disconnect() {
     return SUCCEEDED(hr);
 }
 
-struct ApplyResult {
-    bool primary = false;
-    bool ok = true;
-};
-
-BOOL CALLBACK clearBar(HWND h, LPARAM param) {
-    auto &result = *reinterpret_cast<ApplyResult *>(param);
-    wchar_t cls[64]{};
-    GetClassName(h, cls, 64);
-    if (!lstrcmp(cls, L"Shell_TrayWnd"))
-        result.primary = true;
-    else if (lstrcmp(cls, L"Shell_SecondaryTrayWnd"))
-        return TRUE;
+bool applyToBar(HWND bar, bool primary) {
     constexpr int solidColor = 1;
-    if (service->SetTaskbarAppearance(h, solidColor, 0) != S_OK ||
-        service->SetTaskbarBorderVisibility(h, FALSE) != S_OK)
-        result.ok = false;
-    return TRUE;
+    HRESULT hr = service->SetTaskbarAppearance(bar, solidColor, 0);
+    if (hr != S_OK) {
+        logFailure(primary ? "background" : "secondary-background", hr);
+        return false;
+    }
+    hr = service->SetTaskbarBorderVisibility(bar, FALSE);
+    if (hr != S_OK) {
+        logFailure(primary ? "border" : "secondary-border", hr);
+        return false;
+    }
+    return true;
+}
+
+bool primaryStillCurrent() {
+    DWORD pid = 0;
+    return connectedBar == FindWindow(L"Shell_TrayWnd", nullptr) &&
+           GetWindowThreadProcessId(connectedBar, &pid) && pid == connectedPid;
+}
+
+bool applyToTaskbars() {
+    // Use the same HWND that established the service. During logon a separate
+    // top-level window enumeration can miss an already connected taskbar.
+    if (!primaryStillCurrent()) {
+        logFailure("primary-changed", HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE));
+        return false;
+    }
+    if (!applyToBar(connectedBar, true))
+        return false;
+
+    // A secondary taskbar disappearing must not undo the primary's appearance.
+    HWND secondary = nullptr;
+    while ((secondary = FindWindowEx(nullptr, secondary, L"Shell_SecondaryTrayWnd", nullptr))) {
+        DWORD pid = 0;
+        if (GetWindowThreadProcessId(secondary, &pid) && pid == connectedPid)
+            applyToBar(secondary, false);
+    }
+    if (!primaryStillCurrent()) {
+        logFailure("primary-replaced", HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE));
+        return false;
+    }
+    return true;
 }
 
 HANDLE wake = nullptr, worker = nullptr;
@@ -171,20 +242,21 @@ DWORD WINAPI run(void *) {
             continue;
         }
         bool ok = false;
-        // Explorer can return S_OK before its XAML background is ready.
-        // Reapply after startup, with one additional retry for errors.
-        for (int attempt = 0; attempt < maxAttempts && id == generation && !stopping; ++attempt) {
-            if (attempt && WaitForSingleObject(wake, retryDelayMs) != WAIT_TIMEOUT) {
+        // Retry transient failures, but never stack multiple long ExplorerTAP timeouts.
+        const auto started = GetTickCount64();
+        if (FAILED(com)) logFailure("COM", com);
+        for (DWORD delay : retryDelaysMs) {
+            if (FAILED(com) || stopping || id != generation ||
+                GetTickCount64() - started + delay > retryBudgetMs) break;
+            if (delay && WaitForSingleObject(wake, delay) != WAIT_TIMEOUT) {
                 SetEvent(wake);
                 break;
             }
+            if (stopping || id != generation) break;
             ok = false;
-            if (SUCCEEDED(com) && connectService() && id == generation && !stopping) {
-                ApplyResult result;
-                ok = EnumWindows(clearBar, reinterpret_cast<LPARAM>(&result)) && result.primary &&
-                     result.ok;
-            }
-            if (ok && attempt > 0)
+            if (connectService() && id == generation && !stopping)
+                ok = applyToTaskbars();
+            if (ok && delay > 0)
                 break;
             if (!ok)
                 disconnect();
@@ -208,7 +280,7 @@ DWORD WINAPI run(void *) {
 
 void save(bool on) {
     if (!WritePrivateProfileString(L"TaskbarHush", L"Transparent", on ? L"1" : L"0", ini))
-        warning(L"无法保存透明设置，请检查用户配置目录写入权限。");
+        warning(ui::text(ui::appearanceSaveError));
 }
 } // namespace
 
@@ -223,7 +295,7 @@ void request(bool enable) {
             if (wake)
                 CloseHandle(wake);
             uiState = State::Failed;
-            warning(L"无法启动透明功能，鼠标拦截不受影响。");
+            warning(ui::text(ui::workerError));
             return;
         }
     }
@@ -240,7 +312,7 @@ void handleResult(WPARAM id, LPARAM result) {
     if (id != generation)
         return;
     if (result == RestoreFailed) {
-        warning(L"任务栏背景恢复失败，请检查资源管理器。");
+        warning(ui::text(ui::restoreError));
         return;
     }
     if (uiState != State::Pending)
@@ -251,7 +323,11 @@ void handleResult(WPARAM id, LPARAM result) {
             save(true);
     } else {
         uiState = State::Failed;
-        warning(L"无法应用任务栏透明，可在托盘菜单重试。鼠标拦截不受影响。");
+        const auto now = GetTickCount64();
+        if (!lastWarning || now - lastWarning >= warningCooldownMs) {
+            lastWarning = now;
+            warning(ui::text(ui::applyError));
+        }
     }
 }
 

@@ -1,4 +1,5 @@
 #include "taskbarhush.h"
+#include "ui_text.h"
 // Shared with the original app to prevent two edge guards running together.
 constexpr wchar_t name[] = L"WinBar.Edge.09B3";
 HWND owner;
@@ -47,44 +48,43 @@ void showTrayMenu(HWND h) {
     GetCursorPos(&p);
     const auto startup = startupState();
     HMENU menu = CreatePopupMenu();
-    AppendMenu(menu, MF_STRING, ToggleGuard, paused ? L"恢复鼠标拦截" : L"暂停鼠标拦截");
+    AppendMenu(menu, MF_STRING, ToggleGuard, paused ? ui::text(ui::resume) : ui::text(ui::pause));
     using appearance::State;
     const auto status = appearance::state();
     const bool turnOn = status == State::Off || status == State::Failed;
-    const wchar_t *label = L"任务栏透明（可选）";
+    const wchar_t *label = ui::text(ui::transparency);
     if (status == State::Pending)
-        label = L"正在请求透明…（点击取消）";
+        label = ui::text(ui::pending);
     if (status == State::Requested)
-        label = L"已请求透明（点击关闭）";
+        label = ui::text(ui::requested);
     if (status == State::Failed)
-        label = L"透明请求失败（点击重试）";
+        label = ui::text(ui::failed);
     AppendMenu(menu, MF_STRING, ToggleTransparency, label);
     AppendMenu(menu, MF_STRING | (startup == StartupState::Enabled ? MF_CHECKED : 0), ToggleStartup,
-               startup == StartupState::PathChanged ? L"将开机自启切换到当前位置" : L"开机自启");
+               startup == StartupState::PathChanged ? ui::text(ui::moveStartup) : ui::text(ui::startup));
     AppendMenu(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenu(menu, MF_STRING, ExitApp, L"退出 TaskbarHush");
+    AppendMenu(menu, MF_STRING, ExitApp, ui::text(ui::exitApp));
     SetForegroundWindow(h);
     int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, h, nullptr);
     DestroyMenu(menu);
     PostMessage(h, WM_NULL, 0, 0);
     if (cmd == ToggleGuard) {
         if (!updateGuard(!paused))
-            warning(L"无法恢复鼠标拦截。");
+            warning(ui::text(ui::resumeError));
         if (!WritePrivateProfileString(L"TaskbarHush", L"Paused", paused ? L"1" : L"0", ini))
-            warning(L"无法保存拦截设置，请检查用户配置目录写入权限。");
+            warning(ui::text(ui::guardSaveError));
     }
     if (cmd == ExitApp) {
         DestroyWindow(h);
         return;
     }
     if (cmd == ToggleStartup && !toggleStartup())
-        warning(L"无法修改开机自启，请检查目录权限和同名启动项。");
+        warning(ui::text(ui::startupError));
     if (cmd == ToggleTransparency) {
         if (turnOn &&
-            MessageBox(h,
-                       L"此功能会加载 ExplorerTAP。若正在使用 TranslucentTB "
-                       L"等美化工具，请保持关闭。继续开启吗？",
-                       L"TaskbarHush", MB_YESNO | MB_DEFBUTTON2 | MB_ICONINFORMATION) != IDYES)
+            MessageBoxExW(h,
+                       ui::text(ui::confirm),
+                       L"TaskbarHush", MB_YESNO | MB_DEFBUTTON2 | MB_ICONINFORMATION, ui::dialogLanguage()) != IDYES)
             return;
         appearance::request(turnOn);
     }
@@ -164,7 +164,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR args, int) {
                          GetSystemMetrics(SM_CYSMICON), LR_SHARED);
     tray(NIM_ADD);
     if (!guardReady)
-        warning(L"无法启动鼠标拦截定时器，请尝试恢复拦截。");
+        warning(ui::text(ui::timerError));
     syncStartup();
     if (GetPrivateProfileInt(L"TaskbarHush", L"Transparent", 0, ini))
         appearance::request(true);
