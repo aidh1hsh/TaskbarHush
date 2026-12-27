@@ -19,6 +19,7 @@ enum class State { Off, Pending, Requested, Failed };
 State state();
 void request(bool enable);
 void handleResult(WPARAM id, LPARAM result);
+void requestStop();
 void shutdown();
 } // namespace appearance
 

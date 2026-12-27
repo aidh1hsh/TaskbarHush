@@ -5,6 +5,7 @@
 #define VERSION_TEXT STR(VER_MAJOR) "." STR(VER_MINOR) "." STR(VER_PATCH)
 
 1 ICON "taskbarhush.ico"
+2 ICON "paused.ico"
 101 RCDATA "ExplorerTAP.dll"
 
 1 VERSIONINFO

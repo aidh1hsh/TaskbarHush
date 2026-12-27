@@ -38,6 +38,8 @@ constexpr Text requested{L"已请求透明（点击关闭）",
     L"Transparency requested (click to turn off)"};
 constexpr Text failed{L"透明请求失败（点击重试）",
     L"Transparency request failed (click to retry)"};
+constexpr Text disableTransparency{L"关闭任务栏透明",
+    L"Turn off taskbar transparency"};
 constexpr Text moveStartup{L"将开机自启切换到当前位置",
     L"Use this copy at sign-in"};
 constexpr Text startup{L"开机自启",
@@ -60,6 +62,6 @@ constexpr Text workerError{L"无法启动透明功能，鼠标拦截不受影响
     L"Could not start taskbar transparency. Mouse blocking is unaffected."};
 constexpr Text restoreError{L"任务栏背景恢复失败，请检查资源管理器。",
     L"Could not restore the taskbar background. Check Windows Explorer."};
-constexpr Text applyError{L"无法应用任务栏透明，可在托盘菜单重试。鼠标拦截不受影响。",
-    L"Could not apply transparency. Try again from the tray menu. Mouse blocking is unaffected."};
+constexpr Text applyError{L"无法应用任务栏透明，可在托盘菜单重试或关闭。鼠标拦截不受影响。",
+    L"Could not apply transparency. Retry or turn it off in the tray menu. Mouse blocking is unaffected."};
 } // namespace ui

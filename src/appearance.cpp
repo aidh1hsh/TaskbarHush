@@ -24,6 +24,10 @@ constexpr DWORD retryDelaysMs[] = {0, 750, 1500, 3000, 5000, 8000};
 constexpr ULONGLONG retryBudgetMs = 20000;
 constexpr ULONGLONG warningCooldownMs = 60000;
 ULONGLONG lastWarning = 0;
+HANDLE wake = nullptr, worker = nullptr;
+std::atomic<unsigned> generation{0};
+std::atomic<bool> stopping{false};
+State uiState = State::Off;
 HWND connectedBar = nullptr;
 DWORD connectedPid = 0;
 
@@ -109,7 +113,7 @@ HMODULE loadComponent() {
     constexpr BYTE expected[] = {0xee, 0x40, 0x51, 0xd9, 0xe1, 0x80, 0x5d, 0xc9, 0xb9, 0x40, 0xca,
                                  0xa7, 0x78, 0x16, 0x42, 0x3f, 0x9c, 0xba, 0x31, 0xa9, 0xf9, 0xb5,
                                  0xea, 0x51, 0xdb, 0x84, 0x04, 0x05, 0xd3, 0x65, 0xd1, 0x9c};
-    HMODULE module = nullptr;
+    HMODULE loaded = nullptr;
     if (GetFileSize(f, nullptr) == componentBytes) {
         HANDLE map = CreateFileMapping(f, nullptr, PAGE_READONLY, 0, 0, nullptr);
         if (map) {
@@ -120,14 +124,14 @@ HMODULE loadComponent() {
                 if (CryptHashCertificate2(L"SHA256", 0, nullptr, bytes, componentBytes, digest,
                                           &count) &&
                     !memcmp(expected, digest, sizeof(expected)))
-                    module = LoadLibraryEx(path, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+                    loaded = LoadLibraryEx(path, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
                 UnmapViewOfFile(bytes);
             }
             CloseHandle(map);
         }
     }
     CloseHandle(f);
-    return module;
+    return loaded;
 }
 
 bool disconnect();
@@ -141,8 +145,14 @@ bool connectService() {
     }
     if (service && connectedBar == primary && connectedPid == pid)
         return true;
-    if (service) disconnect();
-    if (!module) module = loadComponent();
+    if (service)
+        disconnect();
+    if (stopping)
+        return false;
+    if (!module)
+        module = loadComponent();
+    if (stopping)
+        return false;
     if (!module) {
         logFailure("component-load-or-validation", E_FAIL);
         return false;
@@ -153,6 +163,11 @@ bool connectService() {
     HRESULT hr = connect ? connect(primary, iid, (void **)&candidate) : E_NOINTERFACE;
     if (FAILED(hr) || !candidate) {
         logFailure("connect", FAILED(hr) ? hr : E_POINTER);
+        return false;
+    }
+    // No appearance changes have been made on this connection yet.
+    if (stopping) {
+        candidate->Release();
         return false;
     }
     hr = candidate->RestoreAllTaskbarsToDefaultWhenProcessDies(GetCurrentProcessId());
@@ -178,12 +193,16 @@ bool disconnect() {
 }
 
 bool applyToBar(HWND bar, bool primary) {
+    if (stopping)
+        return false;
     constexpr int solidColor = 1;
     HRESULT hr = service->SetTaskbarAppearance(bar, solidColor, 0);
     if (hr != S_OK) {
         logFailure(primary ? "background" : "secondary-background", hr);
         return false;
     }
+    if (stopping)
+        return false;
     hr = service->SetTaskbarBorderVisibility(bar, FALSE);
     if (hr != S_OK) {
         logFailure(primary ? "border" : "secondary-border", hr);
@@ -210,7 +229,8 @@ bool applyToTaskbars() {
 
     // A secondary taskbar disappearing must not undo the primary's appearance.
     HWND secondary = nullptr;
-    while ((secondary = FindWindowEx(nullptr, secondary, L"Shell_SecondaryTrayWnd", nullptr))) {
+    while (!stopping &&
+           (secondary = FindWindowEx(nullptr, secondary, L"Shell_SecondaryTrayWnd", nullptr))) {
         DWORD pid = 0;
         if (GetWindowThreadProcessId(secondary, &pid) && pid == connectedPid)
             applyToBar(secondary, false);
@@ -221,11 +241,6 @@ bool applyToTaskbars() {
     }
     return true;
 }
-
-HANDLE wake = nullptr, worker = nullptr;
-std::atomic<unsigned> generation{0};
-std::atomic<bool> stopping{false};
-State uiState = State::Off;
 
 enum Result { Applied, Failed, RestoreFailed };
 
@@ -244,18 +259,22 @@ DWORD WINAPI run(void *) {
         bool ok = false;
         // Retry transient failures, but never stack multiple long ExplorerTAP timeouts.
         const auto started = GetTickCount64();
-        if (FAILED(com)) logFailure("COM", com);
+        if (FAILED(com))
+            logFailure("COM", com);
         for (DWORD delay : retryDelaysMs) {
             if (FAILED(com) || stopping || id != generation ||
-                GetTickCount64() - started + delay > retryBudgetMs) break;
+                GetTickCount64() - started + delay > retryBudgetMs)
+                break;
             if (delay && WaitForSingleObject(wake, delay) != WAIT_TIMEOUT) {
                 SetEvent(wake);
                 break;
             }
-            if (stopping || id != generation) break;
+            if (stopping || id != generation)
+                break;
             ok = false;
             if (connectService() && id == generation && !stopping)
                 ok = applyToTaskbars();
+            // Reapply once after a first-pass success while Explorer settles.
             if (ok && delay > 0)
                 break;
             if (!ok)
@@ -265,8 +284,6 @@ DWORD WINAPI run(void *) {
             break;
         if (id != generation)
             continue;
-        if (!ok)
-            disconnect();
         PostMessage(owner, resultMessage, id, ok ? Applied : Failed);
     }
     disconnect();
@@ -331,13 +348,19 @@ void handleResult(WPARAM id, LPARAM result) {
     }
 }
 
+void requestStop() {
+    if (worker && !stopping.exchange(true))
+        SetEvent(wake);
+}
+
 void shutdown() {
     if (!worker)
         return;
-    stopping = true;
-    SetEvent(wake);
+    requestStop();
+    // The worker owns the service and DLL until restoration and COM cleanup finish.
     WaitForSingleObject(worker, INFINITE);
     CloseHandle(worker);
     CloseHandle(wake);
+    worker = wake = nullptr;
 }
 } // namespace appearance

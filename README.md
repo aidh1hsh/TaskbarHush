@@ -9,14 +9,14 @@ Keep the Windows 11 taskbar hidden when your pointer hits the bottom edge. Press
 ## Quick start
 
 1. Open **Settings → Personalization → Taskbar → Taskbar behaviors** and enable **Automatically hide the taskbar**.
-2. Run TaskbarHush.exe. Mouse blocking starts immediately.
-3. Click the leaf icon in the system tray to pause blocking, toggle transparency, manage launch at sign-in, or exit.
+2. Run TaskbarHush.exe. Mouse blocking is on by default.
+3. Click the leaf icon in the system tray to pause or resume blocking, toggle transparency, manage launch at sign-in, or exit. The leaf turns gray while blocking is paused.
 
 Menus and notifications follow the Windows display language. Chinese locales use Simplified Chinese. All other locales use English.
 
 Transparency and launch at sign-in are off by default. If you use TranslucentTB, leave transparency off.
 
-**Limitations.** The guard covers the bottom 1–8 physical pixels and can intercept clicks there. Only bottom-aligned taskbars are supported. Multi-monitor support is experimental.
+**Limitations.** The guard covers the bottom 1–8 physical pixels and can intercept clicks there. It steps aside when the foreground app fills the monitor and Windows lowers the taskbar. Only bottom-aligned taskbars are supported. Multi-monitor support is experimental.
 
 <details>
 <summary>Build, settings, troubleshooting and removal</summary>

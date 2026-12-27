@@ -1,5 +1,6 @@
 #include "taskbarhush.h"
 #include "ui_text.h"
+
 // Shared with the original app to prevent two edge guards running together.
 constexpr wchar_t name[] = L"WinBar.Edge.09B3";
 HWND owner;
@@ -16,8 +17,15 @@ void warning(const wchar_t *message) {
     Shell_NotifyIcon(NIM_MODIFY, &tip);
 }
 
+constexpr UINT trayMessage = WM_APP + 1;
 constexpr UINT_PTR guardTimer = 1;
+constexpr UINT_PTR appearanceTimer = 2;
+constexpr UINT_PTR trayTimer = 3;
 constexpr UINT guardIntervalMs = 250;
+constexpr UINT displaySettleMs = 750;
+constexpr UINT trayRetryMs = 2000;
+constexpr unsigned maxTrayRetries = 10;
+unsigned trayRetriesLeft = 0;
 
 bool updateGuard(bool pause) {
     paused = pause;
@@ -32,16 +40,36 @@ bool updateGuard(bool pause) {
     return true;
 }
 
-void tray(DWORD op) {
-    lstrcpy(icon.szTip, L"TaskbarHush");
-    Shell_NotifyIcon(op, &icon);
+HICON trayIcon() {
+    // Shared icons are cached and owned by Windows.
+    return (HICON)LoadImage(GetModuleHandle(nullptr), MAKEINTRESOURCE(paused ? 2 : 1), IMAGE_ICON,
+                            GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED);
 }
 
-constexpr UINT trayMessage = WM_APP + 1;
-constexpr UINT_PTR appearanceTimer = 2;
-constexpr UINT displaySettleMs = 750;
+void registerTray(DWORD operation = NIM_ADD, unsigned retriesLeft = maxTrayRetries) {
+    if (trayRetriesLeft)
+        KillTimer(owner, trayTimer);
+    trayRetriesLeft = 0;
+    icon.hIcon = trayIcon();
+    // Explorer may have lost the icon or already added it before a timeout.
+    const DWORD fallback = operation == NIM_ADD ? NIM_MODIFY : NIM_ADD;
+    if (icon.hIcon && (Shell_NotifyIcon(operation, &icon) || Shell_NotifyIcon(fallback, &icon)))
+        return;
+    if (retriesLeft && SetTimer(owner, trayTimer, trayRetryMs, nullptr))
+        trayRetriesLeft = retriesLeft;
+}
 
-enum MenuCommand { ToggleGuard = 1, ExitApp, ToggleStartup, ToggleTransparency };
+enum MenuCommand { ToggleGuard = 1, ExitApp, ToggleStartup, ToggleTransparency, DisableTransparency };
+
+const wchar_t *transparencyLabel(appearance::State status) {
+    using appearance::State;
+    switch (status) {
+    case State::Pending: return ui::text(ui::pending);
+    case State::Requested: return ui::text(ui::requested);
+    case State::Failed: return ui::text(ui::failed);
+    default: return ui::text(ui::transparency);
+    }
+}
 
 void showTrayMenu(HWND h) {
     POINT p;
@@ -51,15 +79,9 @@ void showTrayMenu(HWND h) {
     AppendMenu(menu, MF_STRING, ToggleGuard, paused ? ui::text(ui::resume) : ui::text(ui::pause));
     using appearance::State;
     const auto status = appearance::state();
-    const bool turnOn = status == State::Off || status == State::Failed;
-    const wchar_t *label = ui::text(ui::transparency);
-    if (status == State::Pending)
-        label = ui::text(ui::pending);
-    if (status == State::Requested)
-        label = ui::text(ui::requested);
+    AppendMenu(menu, MF_STRING, ToggleTransparency, transparencyLabel(status));
     if (status == State::Failed)
-        label = ui::text(ui::failed);
-    AppendMenu(menu, MF_STRING, ToggleTransparency, label);
+        AppendMenu(menu, MF_STRING, DisableTransparency, ui::text(ui::disableTransparency));
     AppendMenu(menu, MF_STRING | (startup == StartupState::Enabled ? MF_CHECKED : 0), ToggleStartup,
                startup == StartupState::PathChanged ? ui::text(ui::moveStartup) : ui::text(ui::startup));
     AppendMenu(menu, MF_SEPARATOR, 0, nullptr);
@@ -68,25 +90,33 @@ void showTrayMenu(HWND h) {
     int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, h, nullptr);
     DestroyMenu(menu);
     PostMessage(h, WM_NULL, 0, 0);
-    if (cmd == ToggleGuard) {
+    switch (cmd) {
+    case ToggleGuard:
         if (!updateGuard(!paused))
             warning(ui::text(ui::resumeError));
+        registerTray(NIM_MODIFY);
         if (!WritePrivateProfileString(L"TaskbarHush", L"Paused", paused ? L"1" : L"0", ini))
             warning(ui::text(ui::guardSaveError));
-    }
-    if (cmd == ExitApp) {
+        break;
+    case ExitApp:
         DestroyWindow(h);
-        return;
-    }
-    if (cmd == ToggleStartup && !toggleStartup())
-        warning(ui::text(ui::startupError));
-    if (cmd == ToggleTransparency) {
+        break;
+    case ToggleStartup:
+        if (!toggleStartup())
+            warning(ui::text(ui::startupError));
+        break;
+    case DisableTransparency:
+        appearance::request(false);
+        break;
+    case ToggleTransparency: {
+        const bool turnOn = status == State::Off || status == State::Failed;
         if (turnOn &&
-            MessageBoxExW(h,
-                       ui::text(ui::confirm),
-                       L"TaskbarHush", MB_YESNO | MB_DEFBUTTON2 | MB_ICONINFORMATION, ui::dialogLanguage()) != IDYES)
+            MessageBoxExW(h, ui::text(ui::confirm), L"TaskbarHush",
+                          MB_YESNO | MB_DEFBUTTON2 | MB_ICONINFORMATION, ui::dialogLanguage()) != IDYES)
             return;
         appearance::request(turnOn);
+        break;
+    }
     }
 }
 
@@ -94,7 +124,7 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == restart && restart) {
         if (!paused)
             refresh();
-        tray(NIM_ADD);
+        registerTray();
         if (appearance::state() != appearance::State::Off)
             appearance::request(true);
         return 0;
@@ -109,6 +139,8 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         appearance::handleResult(wp, lp);
         return 0;
     case WM_TIMER:
+        if (wp == trayTimer && trayRetriesLeft)
+            registerTray(NIM_ADD, trayRetriesLeft - 1);
         if (wp == guardTimer && !paused)
             refresh();
         if (wp == appearanceTimer) {
@@ -123,6 +155,7 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_DESTROY:
+        appearance::requestStop();
         Shell_NotifyIcon(NIM_DELETE, &icon);
         PostQuitMessage(0);
         return 0;
@@ -159,10 +192,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE, LPSTR args, int) {
     icon.uID = 1;
     icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     icon.uCallbackMessage = trayMessage;
-    icon.hIcon =
-        (HICON)LoadImage(inst, MAKEINTRESOURCE(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON),
-                         GetSystemMetrics(SM_CYSMICON), LR_SHARED);
-    tray(NIM_ADD);
+    lstrcpy(icon.szTip, L"TaskbarHush");
+    registerTray();
     if (!guardReady)
         warning(ui::text(ui::timerError));
     syncStartup();
